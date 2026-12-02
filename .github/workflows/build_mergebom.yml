@@ -1,0 +1,58 @@
+---
+name: Build mergebom
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+      upload:
+        default: false
+        type: boolean
+
+permissions: {}
+
+env:
+  RUST_VERSION: "1.100"
+
+jobs:
+  build:
+    name: Build mergebom-${{ inputs.target }}
+    runs-on: ${{ inputs.os }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust Toolchain
+        env:
+          RUST_TARGET: ${{ inputs.target }}
+        shell: bash
+        run: rustup toolchain install "${RUST_VERSION}" --target "${RUST_TARGET}"
+
+      - name: Run Tests
+        run: cargo test --package mergebom
+
+      - name: Build Binary
+        env:
+          TARGET: ${{ inputs.target }}
+        run: cargo build --target "$TARGET" --release --package mergebom
+
+      - name: Rename Binary
+        env:
+          TARGET: ${{ inputs.target }}
+        run: mv "target/$TARGET/release/mergebom" "mergebom-$TARGET"
+
+      - name: Upload Artifact
+        if: inputs.upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mergebom-${{ inputs.target }}
+          path: mergebom-${{ inputs.target }}
