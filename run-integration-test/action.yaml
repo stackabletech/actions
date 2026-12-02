@@ -65,7 +65,7 @@ inputs:
   kuttl-version:
     description: Version of kubectl-kuttl
     # See https://github.com/kudobuilder/kuttl/releases for latest version
-    default: 0.22.0
+    default: 0.28.0
   helm-version:
     description: Version of helm
     # See https://github.com/helm/helm/releases for latest version
@@ -187,7 +187,7 @@ runs:
 
     - name: Prepare Cluster
       id: prepare-cluster
-      uses: replicatedhq/replicated-actions/create-cluster@0fbf5395cf3e8c744f447bbc92b7de9135eead8e # v1.27.1
+      uses: replicatedhq/replicated-actions/create-cluster@ff4efc01746d2f954408e9df1d50530d73274d03 # v1.27.3
       with:
         # See: https://github.com/replicatedhq/replicated-actions/tree/main/create-cluster#inputs
         api-token: ${{ inputs.replicated-api-token }}
@@ -372,7 +372,7 @@ runs:
       if: always()
       # If the creation of the cluster failed, we don't want to error and abort
       continue-on-error: true
-      uses: replicatedhq/replicated-actions/remove-cluster@0fbf5395cf3e8c744f447bbc92b7de9135eead8e # v1.27.1
+      uses: replicatedhq/replicated-actions/remove-cluster@ff4efc01746d2f954408e9df1d50530d73274d03 # v1.27.3
       with:
         # See: https://github.com/replicatedhq/replicated-actions/tree/main/remove-cluster#inputs
         api-token: ${{ inputs.replicated-api-token }}
