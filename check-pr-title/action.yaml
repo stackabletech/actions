@@ -8,9 +8,9 @@ inputs:
     required: false
     default: ./committed.toml
   committed-version:
-    description: The version of committed, defaults to `v1.1.11`.
+    description: The version of committed, defaults to `v1.1.12`.
     required: false
-    default: v1.1.11
+    default: v1.1.12
 
 runs:
   using: composite
