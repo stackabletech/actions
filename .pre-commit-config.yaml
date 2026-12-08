@@ -47,3 +47,9 @@ repos:
         entry: .scripts/local/update_readme_list.sh
         stages: [pre-commit, pre-merge-commit, manual]
         pass_filenames: false
+      - id: test-build-jig-args
+        name: test-build-jig-args
+        language: system
+        entry: .scripts/local/test_build_jig_args.sh
+        files: ^\.scripts/(actions/build_jig_args|local/test_build_jig_args)\.sh$
+        pass_filenames: false

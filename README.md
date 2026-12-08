@@ -29,6 +29,7 @@ particular step in a workflow.
 - [publish-image](./publish-image/README.md)
 - [publish-image-index-manifest](./publish-image-index-manifest/README.md)
 - [run-integration-test](./run-integration-test/README.md)
+- [run-jig-test](./run-jig-test/README.md)
 - [run-openshift-preflight](./run-openshift-preflight/README.md)
 - [run-pre-commit](./run-pre-commit/README.md)
 - [run-prek](./run-prek/README.md)
