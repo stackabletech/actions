@@ -1,0 +1,239 @@
+---
+name: Run jig Test
+description: |
+  Runs an operator's jig suite on a k3d cluster in the runner, writes jig's Markdown report as the
+  job summary, and uploads the JSON, JUnit and Markdown reports and the dump of failed combinations.
+  The repository has to be checked out, with its jig suite in `tests/jig`.
+inputs:
+  case:
+    description: The case to run. Empty runs every case.
+  preset:
+    description: A preset of the suite's jig.yaml.
+  release:
+    description: |
+      An SDP release, such as `26.11`, whose operator versions jig installs instead of those
+      jig.yaml lists. The operator under test still gets the version of the ref, unless `jig-args`
+      names it with `--operator`.
+  jig-args:
+    description: |
+      Further `jig run` flags as a JSON array of strings, such as
+      `["--set", "zookeeper_version=3.9.5", "--operator", "secret=0.0.0-pr434"]`.
+      .scripts/actions/build_jig_args.sh lists the flags it accepts.
+    default: "[]"
+  operator-name:
+    description: |
+      The operator under test as stackablectl names it, such as `zookeeper`. Empty derives it from
+      the repository name, which only works for a repository named `<name>-operator`.
+  dispatch-id:
+    description: An identifier of whoever started the run, echoed into the job summary.
+  artifact-name:
+    description: The name of the uploaded artifact. Give each call its own when one run calls this action several times, such as per shard.
+    default: jig-reports
+  jig-version:
+    description: The jig release to install.
+    default: "0.1.0"
+  jig-sha256:
+    description: The SHA-256 of jig-x86_64-unknown-linux-musl at `jig-version`. Empty skips the check.
+    default: 781dd66312a5d3677f0d55ddf6988e0f4a5bf657358576aec54ae515a98a159d
+  k3d-agents:
+    description: Agent nodes beside the k3d server.
+    default: "3"
+  k3d-version:
+    description: The k3d release that creates the cluster.
+    default: v5.9.0
+  k3d-sha256:
+    description: The SHA-256 of k3d-linux-amd64 at `k3d-version`, from its release's checksums.txt. Empty skips the check.
+    default: 06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0
+  k3s-image:
+    description: The k3s node image, pinned by digest.
+    default: docker.io/rancher/k3s:v1.36.7-k3s1@sha256:554a006738a9a290295ac4bcd3c14ec850e75da3bec7b112da4131d5f9ab202f
+  stackablectl-version:
+    description: The stackablectl release jig installs operators with.
+    default: 1.5.3
+  stackablectl-sha256:
+    description: The SHA-256 of stackablectl-x86_64-unknown-linux-gnu at `stackablectl-version`. Empty skips the check.
+    default: 4a2d8322038b4f9860b1ee9ed5b0b927aec17cfa4785d2ee5edce97d15abb407
+  kubectl-version:
+    description: The kubectl version.
+    default: v1.36.7
+  helm-version:
+    description: The helm version, for the `helm:` steps of a suite.
+    default: v3.21.1
+outputs:
+  exit-code:
+    description: The exit code of `jig run`.
+    value: ${{ steps.run.outputs.EXIT_CODE }}
+  outcome:
+    description: pass, red, refused, environment or interrupted, after jig's exit codes 0, 1, 2, 3 and 130, or unknown for any other exit code.
+    value: ${{ steps.run.outputs.OUTCOME }}
+runs:
+  using: composite
+  steps:
+    - name: Build the jig arguments
+      id: args
+      env:
+        JIG_CASE: ${{ inputs.case }}
+        JIG_PRESET: ${{ inputs.preset }}
+        JIG_RELEASE: ${{ inputs.release }}
+        JIG_ARGS: ${{ inputs.jig-args }}
+        DISPATCH_ID: ${{ inputs.dispatch-id }}
+        OPERATOR_NAME_INPUT: ${{ inputs.operator-name }}
+        GH_TOKEN: ${{ github.token }}
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        if [ -n "$DISPATCH_ID" ] && ! [[ "$DISPATCH_ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]]; then
+          echo "::error title=Invalid jig input::dispatch-id has to be 1 to 64 letters, digits, - or _"
+          exit 1
+        fi
+
+        # stackablectl names the operator after the repository, without `-operator`.
+        REPOSITORY_WITHOUT_ORG="${GITHUB_REPOSITORY#*/}"
+        OPERATOR="${OPERATOR_NAME_INPUT:-${REPOSITORY_WITHOUT_ORG%-operator}}"
+        if ! [[ "$OPERATOR" =~ ^[a-z0-9-]{1,63}$ ]]; then
+          echo "::error title=Invalid jig input::operator-name has to be lower-case letters, digits or -"
+          exit 1
+        fi
+        OPERATOR_VERSION=$("$GITHUB_ACTION_PATH/../.scripts/actions/get_operator_version.sh" "$GITHUB_REPOSITORY" "${OPERATOR}-operator" "$GITHUB_REF_NAME")
+        if [ "$OPERATOR_VERSION" == "0.0.0-dev" ] && [ "$GITHUB_REF_NAME" != "main" ]; then
+          echo "::warning title=Operator Version::$GITHUB_REF_NAME tests ${OPERATOR} 0.0.0-dev, the build of main, because the ref has no pull request with a published image"
+        fi
+        export JIG_OPERATOR="${OPERATOR}=${OPERATOR_VERSION}"
+
+        "$GITHUB_ACTION_PATH/../.scripts/actions/build_jig_args.sh" > "$RUNNER_TEMP/jig-args"
+        echo "Arguments for jig run:"
+        tr '\0' '\n' < "$RUNNER_TEMP/jig-args"
+
+    - name: Install kubectl
+      env:
+        KUBECTL_VERSION: ${{ inputs.kubectl-version }}
+      shell: bash
+      run: "$GITHUB_ACTION_PATH/../.scripts/actions/install_kubectl.sh"
+
+    - name: Install helm
+      env:
+        HELM_VERSION: ${{ inputs.helm-version }}
+        # Matches setup-k8s-tools: the release signing key's signature has expired.
+        VERIFY_SIGNATURE: "false"
+      shell: bash
+      run: "$GITHUB_ACTION_PATH/../.scripts/actions/install_helm.sh"
+
+    - name: Install jig
+      env:
+        JIG_VERSION: ${{ inputs.jig-version }}
+        JIG_SHA256: ${{ inputs.jig-sha256 }}
+      shell: bash
+      run: "$GITHUB_ACTION_PATH/../.scripts/actions/install_jig.sh"
+
+    - name: Install stackablectl
+      env:
+        STACKABLECTL_VERSION: ${{ inputs.stackablectl-version }}
+        STACKABLECTL_SHA256: ${{ inputs.stackablectl-sha256 }}
+      shell: bash
+      run: "$GITHUB_ACTION_PATH/../.scripts/actions/install_stackablectl.sh"
+
+    - name: Install k3d
+      env:
+        K3D_VERSION: ${{ inputs.k3d-version }}
+        K3D_SHA256: ${{ inputs.k3d-sha256 }}
+      shell: bash
+      run: "$GITHUB_ACTION_PATH/../.scripts/actions/install_k3d.sh"
+
+    # The images of a suite such as airflow's do not fit on a standard runner's free disk, and the
+    # kubelet then evicts pods for ephemeral storage.
+    - name: Free disk space
+      uses: stackabletech/actions/free-disk-space@7d0a14a5bee77ec8d14c24c2ef92dd30bc127697 # v0.18.5
+
+    - name: Create the k3d cluster
+      env:
+        K3S_IMAGE: ${{ inputs.k3s-image }}
+        K3D_AGENTS: ${{ inputs.k3d-agents }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! [[ "$K3D_AGENTS" =~ ^[0-9]{1,2}$ ]]; then
+          echo "::error title=Invalid jig input::k3d-agents has to be a number"
+          exit 1
+        fi
+        # Each node reports the runner's whole CPU and memory, so with n agents the scheduler sees
+        # n+1 times the runner and places pods whose requests one node could not hold. A case whose
+        # pods use what they request runs out of memory instead of staying unschedulable.
+        k3d cluster create jig --image "$K3S_IMAGE" --agents "$K3D_AGENTS" --wait --timeout 300s
+        # k3s lists metrics.k8s.io before metrics-server serves it, and API discovery, which
+        # stackablectl runs first, fails with 404 on a group that is listed but not served.
+        kubectl wait --for=condition=Available apiservice --all --timeout=120s
+        kubectl get nodes -o wide
+        echo "Runner: $(nproc) CPUs"
+        free -h
+        df -h /
+
+    - name: Run jig
+      id: run
+      env:
+        DISPATCH_ID: ${{ inputs.dispatch-id }}
+      shell: bash
+      run: |
+        set -uo pipefail
+        mapfile -d '' args < "$RUNNER_TEMP/jig-args"
+        reports="$RUNNER_TEMP/jig-reports"
+        mkdir -p "$reports"
+
+        jig run "${args[@]}" \
+          --progress plain \
+          --report-json "$reports/report.json" \
+          --report-junit "$reports/junit.xml" \
+          --report-markdown "$reports/report.md" \
+          --dump-dir "$reports/dump"
+        exit_code=$?
+
+        case "$exit_code" in
+          0) outcome=pass ;;
+          1) outcome=red ;;
+          2) outcome=refused ;;
+          3) outcome=environment ;;
+          130) outcome=interrupted ;;
+          *) outcome=unknown ;;
+        esac
+        echo "EXIT_CODE=$exit_code" >> "$GITHUB_OUTPUT"
+        echo "OUTCOME=$outcome" >> "$GITHUB_OUTPUT"
+
+        # A copied artifact outlives the run, so it names the run and the arguments itself.
+        jig_args=$(for arg in "${args[@]}"; do jq -n --arg arg "$arg" '$arg'; done | jq -s .)
+        jq -n \
+          --arg repository "$GITHUB_REPOSITORY" \
+          --arg ref "$GITHUB_REF" \
+          --arg sha "$GITHUB_SHA" \
+          --arg run_id "$GITHUB_RUN_ID" \
+          --arg run_attempt "$GITHUB_RUN_ATTEMPT" \
+          --arg dispatch_id "$DISPATCH_ID" \
+          --argjson exit_code "$exit_code" \
+          --arg outcome "$outcome" \
+          --argjson jig_args "$jig_args" \
+          '{schema: 1, repository: $repository, ref: $ref, sha: $sha, run_id: $run_id,
+            run_attempt: $run_attempt, dispatch_id: $dispatch_id, jig_args: $jig_args,
+            exit_code: $exit_code, outcome: $outcome}' > "$reports/run.json"
+
+        {
+          if [ -n "$DISPATCH_ID" ]; then
+            echo "dispatch: \`$DISPATCH_ID\`"
+            echo
+          fi
+          echo "\`jig run ${args[*]}\`"
+          echo
+          if [ -f "$reports/report.md" ]; then
+            cat "$reports/report.md"
+          else
+            echo "jig wrote no report (exit code $exit_code, $outcome)."
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
+
+        exit "$exit_code"
+
+    - name: Upload the reports and the dump
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ runner.temp }}/jig-reports
+        if-no-files-found: ignore

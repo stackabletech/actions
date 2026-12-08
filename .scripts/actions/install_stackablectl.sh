@@ -12,5 +12,9 @@ else
   curl --config "$XDG_CONFIG_HOME/curlrc" -o /tmp/stackablectl "https://github.com/stackabletech/stackable-cockpit/releases/download/stackablectl-${STACKABLECTL_VERSION}/stackablectl-${ARCH}-unknown-linux-gnu"
 fi
 
+if [ -n "${STACKABLECTL_SHA256:-}" ]; then
+  echo "${STACKABLECTL_SHA256}  /tmp/stackablectl" | sha256sum -c -
+fi
+
 sudo install -m 755 -t /usr/local/bin /tmp/stackablectl
 rm -rf /tmp/stackablectl
